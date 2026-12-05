@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/mldsa"
 	crypto_rand "crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -50,7 +51,7 @@ func ParsePEMPrivateKey(data []byte) (*PrivateKey, error) {
 	return &PrivateKey{Key: k}, nil
 }
 
-func GeneratePrivateKey() (*PrivateKey, error) {
+func generateRSAPrivateKey() (*PrivateKey, error) {
 	rsaKeySize := DefaultPrivateKeySize
 
 	if os.Getenv("KOPS_RSA_PRIVATE_KEY_SIZE") != "" {
@@ -163,6 +164,15 @@ func (k *PrivateKey) WriteTo(w io.Writer) (int64, error) {
 		}
 		if err := pem.Encode(&data, &pem.Block{Type: "EC PRIVATE KEY", Bytes: b}); err != nil {
 			return 0, fmt.Errorf("error encoding ECDSA private key: %w", err)
+		}
+	case *mldsa.PrivateKey:
+		// PKCS #8 is the only standard encoding of an ML-DSA private key.
+		b, err := x509.MarshalPKCS8PrivateKey(pk)
+		if err != nil {
+			return 0, fmt.Errorf("error encoding ML-DSA private key: %w", err)
+		}
+		if err := pem.Encode(&data, &pem.Block{Type: "PRIVATE KEY", Bytes: b}); err != nil {
+			return 0, fmt.Errorf("error encoding ML-DSA private key: %w", err)
 		}
 	default:
 		return 0, fmt.Errorf("unknown private key type: %T", k.Key)
