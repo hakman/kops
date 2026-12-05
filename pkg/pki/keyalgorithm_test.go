@@ -17,11 +17,14 @@ limitations under the License.
 package pki
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"testing"
 
@@ -36,6 +39,10 @@ var keyAlgorithmTests = []struct {
 	checkKey func(t *testing.T, key crypto.Signer)
 	// pemType is the type of the PEM block that holds the private key.
 	pemType string
+	// signatureAlgorithm is the algorithm of the signatures that the key makes on certificates.
+	signatureAlgorithm x509.SignatureAlgorithm
+	// serverKeyUsage is the key usage of a "server" certificate for the key.
+	serverKeyUsage x509.KeyUsage
 }{
 	{
 		algorithm: KeyAlgorithmRSA,
@@ -44,7 +51,9 @@ var keyAlgorithmTests = []struct {
 			require.True(t, ok, "key type %T", key)
 			assert.Equal(t, DefaultPrivateKeySize, rsaKey.N.BitLen())
 		},
-		pemType: "RSA PRIVATE KEY",
+		pemType:            "RSA PRIVATE KEY",
+		signatureAlgorithm: x509.SHA256WithRSA,
+		serverKeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 	},
 	{
 		algorithm: KeyAlgorithmECDSAP384,
@@ -53,22 +62,30 @@ var keyAlgorithmTests = []struct {
 			require.True(t, ok, "key type %T", key)
 			assert.Equal(t, elliptic.P384(), ecdsaKey.Curve)
 		},
-		pemType: "EC PRIVATE KEY",
+		pemType:            "EC PRIVATE KEY",
+		signatureAlgorithm: x509.ECDSAWithSHA384,
+		serverKeyUsage:     x509.KeyUsageDigitalSignature,
 	},
 	{
-		algorithm: KeyAlgorithmMLDSA44,
-		checkKey:  checkMLDSAKey(mldsa.MLDSA44()),
-		pemType:   "PRIVATE KEY",
+		algorithm:          KeyAlgorithmMLDSA44,
+		checkKey:           checkMLDSAKey(mldsa.MLDSA44()),
+		pemType:            "PRIVATE KEY",
+		signatureAlgorithm: x509.MLDSA44,
+		serverKeyUsage:     x509.KeyUsageDigitalSignature,
 	},
 	{
-		algorithm: KeyAlgorithmMLDSA65,
-		checkKey:  checkMLDSAKey(mldsa.MLDSA65()),
-		pemType:   "PRIVATE KEY",
+		algorithm:          KeyAlgorithmMLDSA65,
+		checkKey:           checkMLDSAKey(mldsa.MLDSA65()),
+		pemType:            "PRIVATE KEY",
+		signatureAlgorithm: x509.MLDSA65,
+		serverKeyUsage:     x509.KeyUsageDigitalSignature,
 	},
 	{
-		algorithm: KeyAlgorithmMLDSA87,
-		checkKey:  checkMLDSAKey(mldsa.MLDSA87()),
-		pemType:   "PRIVATE KEY",
+		algorithm:          KeyAlgorithmMLDSA87,
+		checkKey:           checkMLDSAKey(mldsa.MLDSA87()),
+		pemType:            "PRIVATE KEY",
+		signatureAlgorithm: x509.MLDSA87,
+		serverKeyUsage:     x509.KeyUsageDigitalSignature,
 	},
 }
 
@@ -118,4 +135,55 @@ func TestGeneratePrivateKeyUsesRSA(t *testing.T) {
 	rsaKey, ok := key.Key.(*rsa.PrivateKey)
 	require.True(t, ok, "key type %T", key.Key)
 	assert.Equal(t, 1024, rsaKey.N.BitLen())
+}
+
+// TestIssueCertKeyAlgorithms issues a CA and a server certificate for every
+// pair of CA and leaf key algorithms, and verifies the resulting chain.
+func TestIssueCertKeyAlgorithms(t *testing.T) {
+	// The RSA key size has no bearing on what is tested here.
+	t.Setenv("KOPS_RSA_PRIVATE_KEY_SIZE", "1024")
+	ctx := context.Background()
+
+	for _, ca := range keyAlgorithmTests {
+		caKey, err := GeneratePrivateKeyWithAlgorithm(ca.algorithm)
+		require.NoError(t, err)
+		caCert, _, _, err := IssueCert(ctx, &IssueCertRequest{
+			Type:       "ca",
+			Subject:    pkix.Name{CommonName: "Test CA"},
+			PrivateKey: caKey,
+		}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, ca.signatureAlgorithm, caCert.Certificate.SignatureAlgorithm)
+		assert.Equal(t, x509.KeyUsageCertSign|x509.KeyUsageCRLSign, caCert.Certificate.KeyUsage)
+
+		roots := x509.NewCertPool()
+		roots.AddCert(caCert.Certificate)
+
+		for _, leaf := range keyAlgorithmTests {
+			t.Run(string(ca.algorithm)+"/"+string(leaf.algorithm), func(t *testing.T) {
+				leafKey, err := GeneratePrivateKeyWithAlgorithm(leaf.algorithm)
+				require.NoError(t, err)
+
+				cert, _, _, err := IssueCert(ctx, &IssueCertRequest{
+					Signer:         "ca",
+					Type:           "server",
+					Subject:        pkix.Name{CommonName: "server"},
+					AlternateNames: []string{"server.example.com"},
+					PrivateKey:     leafKey,
+				}, &mockKeystore{t: t, signer: "ca", cert: caCert, key: caKey})
+				require.NoError(t, err)
+
+				// The CA key determines the signature algorithm, whatever the leaf key is.
+				assert.Equal(t, ca.signatureAlgorithm, cert.Certificate.SignatureAlgorithm)
+				assert.Equal(t, leaf.serverKeyUsage, cert.Certificate.KeyUsage)
+
+				_, err = cert.Certificate.Verify(x509.VerifyOptions{
+					Roots:     roots,
+					DNSName:   "server.example.com",
+					KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+				})
+				assert.NoError(t, err)
+			})
+		}
+	}
 }
