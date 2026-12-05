@@ -292,7 +292,10 @@ func (s *Server) issueCert(ctx context.Context, name string, pubKey string, id *
 	if block == nil {
 		return "", fmt.Errorf("decoding pem public key")
 	}
-	if block.Type != "RSA PUBLIC KEY" {
+	// The key is in PKIX form under either type. "PUBLIC KEY" is the standard
+	// type for that form, and "RSA PUBLIC KEY" is the type that nodeup sends,
+	// whatever the algorithm of the key.
+	if block.Type != "PUBLIC KEY" && block.Type != "RSA PUBLIC KEY" {
 		return "", fmt.Errorf("unexpected key type %q", block.Type)
 	}
 	key, err := x509.ParsePKIXPublicKey(block.Bytes)
