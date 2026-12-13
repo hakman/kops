@@ -166,7 +166,7 @@ func (k *PrivateKey) WriteTo(w io.Writer) (int64, error) {
 			return 0, fmt.Errorf("error encoding ECDSA private key: %w", err)
 		}
 	case *mldsa.PrivateKey:
-		// PKCS #8 is the only standard encoding of an ML-DSA private key.
+		// PKCS #8 is the only form in which crypto/x509 encodes an ML-DSA private key.
 		b, err := x509.MarshalPKCS8PrivateKey(pk)
 		if err != nil {
 			return 0, fmt.Errorf("error encoding ML-DSA private key: %w", err)

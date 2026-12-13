@@ -173,6 +173,9 @@ func TestIssueCertKeyAlgorithms(t *testing.T) {
 				}, &mockKeystore{t: t, signer: "ca", cert: caCert, key: caKey})
 				require.NoError(t, err)
 
+				assert.True(t, leafKey.Key.Public().(interface{ Equal(crypto.PublicKey) bool }).Equal(cert.Certificate.PublicKey),
+					"certificate does not carry the public key of the leaf key")
+
 				// The CA key determines the signature algorithm, whatever the leaf key is.
 				assert.Equal(t, ca.signatureAlgorithm, cert.Certificate.SignatureAlgorithm)
 				assert.Equal(t, leaf.serverKeyUsage, cert.Certificate.KeyUsage)

@@ -83,9 +83,10 @@ func signNewCertificate(privateKey *PrivateKey, template *x509.Certificate, sign
 		template.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
 	}
 
-	// Key encipherment is the RSA key exchange of TLS 1.2, which only an RSA
-	// key can perform. RFC 5480 does not allow the key usage on a certificate
-	// for an ECDSA key, and RFC 9881 forbids it for an ML-DSA key.
+	// Key encipherment is key transport: a peer encrypts a secret to the public
+	// key, as in the RSA key exchange of TLS 1.2. Of the keys that kOps
+	// certifies, only an RSA key supports it. RFC 8813 forbids the key usage on
+	// a certificate for an ECDSA key, and RFC 9881 forbids it for an ML-DSA key.
 	if _, isRSA := template.PublicKey.(*rsa.PublicKey); !isRSA {
 		template.KeyUsage &^= x509.KeyUsageKeyEncipherment
 	}

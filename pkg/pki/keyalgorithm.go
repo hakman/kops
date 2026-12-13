@@ -28,15 +28,18 @@ import (
 type KeyAlgorithm string
 
 const (
-	// KeyAlgorithmRSA is RSA with a modulus of DefaultPrivateKeySize bits.
+	// KeyAlgorithmRSA is RSA with a modulus of DefaultPrivateKeySize bits, or of
+	// the size in the KOPS_RSA_PRIVATE_KEY_SIZE environment variable when it is set.
 	KeyAlgorithmRSA KeyAlgorithm = "RSA"
 	// KeyAlgorithmECDSAP384 is ECDSA on the NIST P-384 curve.
 	KeyAlgorithmECDSAP384 KeyAlgorithm = "ECDSA-P384"
 
 	// The ML-DSA algorithms are the parameter sets of FIPS 204, in increasing
 	// order of security strength, key size and signature size.
-	// A TLS peer can present or verify a certificate with an ML-DSA key only
-	// if it implements ML-DSA and the connection uses TLS 1.3.
+	// TLS defines ML-DSA authentication only for TLS 1.3, so a peer can present
+	// a certificate with an ML-DSA key only on a TLS 1.3 connection. A
+	// certificate that an ML-DSA key signed can be verified only by a peer that
+	// implements ML-DSA.
 
 	// KeyAlgorithmMLDSA44 is ML-DSA with the ML-DSA-44 parameter set.
 	KeyAlgorithmMLDSA44 KeyAlgorithm = "ML-DSA-44"
